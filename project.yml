@@ -1,0 +1,65 @@
+name: TerminalWeave
+options:
+  bundleIdPrefix: app.terminalweave
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+packages:
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm.git
+    exactVersion: 1.99.4
+targets:
+  TerminalWeave:
+    type: application
+    platform: macOS
+    sources:
+      - path: TerminalWeave
+    dependencies:
+      - package: SwiftTerm
+    info:
+      path: TerminalWeave/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: TerminalWeave
+        CFBundleShortVersionString: "1.0.0"
+        CFBundleVersion: "1"
+        LSApplicationCategoryType: public.app-category.developer-tools
+        LSMinimumSystemVersion: "14.0"
+        NSHumanReadableCopyright: ""
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.terminalweave.TerminalWeave
+        PRODUCT_NAME: TerminalWeave
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        ENABLE_HARDENED_RUNTIME: NO
+        ENABLE_APP_SANDBOX: NO
+        COMBINE_HIDPI_IMAGES: YES
+        GENERATE_INFOPLIST_FILE: NO
+  TerminalWeaveTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: TerminalWeaveTests
+    dependencies:
+      - target: TerminalWeave
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.terminalweave.TerminalWeaveTests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/TerminalWeave.app/Contents/MacOS/TerminalWeave"
+schemes:
+  TerminalWeave:
+    build:
+      targets:
+        TerminalWeave: all
+        TerminalWeaveTests: [test]
+    test:
+      targets:
+        - TerminalWeaveTests

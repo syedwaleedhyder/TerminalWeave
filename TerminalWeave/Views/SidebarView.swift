@@ -113,35 +113,49 @@ private struct ProjectSection: View {
     @Environment(AppModel.self) private var model
     let project: Project
 
+    @State private var hovering = false
+
     var body: some View {
-        let expanded = Binding(
-            get: { project.isExpanded },
-            set: { value in model.store.updateProject(project.id) { $0.isExpanded = value } }
-        )
-
-        Section(isExpanded: expanded) {
-            ForEach(project.orderedSessions) { session in
-                SessionRow(session: session)
-                    .tag(session.id)
-            }
-            .onMove { model.store.moveSessions(in: project.id, from: $0, to: $1) }
-
-            if project.sessions.isEmpty {
-                Button {
-                    model.newSessionProjectID = project.id
-                } label: {
-                    Label("New Session", systemImage: "plus")
-                        .foregroundStyle(.secondary)
+        // A plain Section (no isExpanded binding) so macOS doesn't add its own hover-only chevron
+        // on the right; the header below draws a Finder-style disclosure arrow on the left instead.
+        Section {
+            if project.isExpanded {
+                ForEach(project.orderedSessions) { session in
+                    SessionRow(session: session)
+                        .tag(session.id)
                 }
-                .buttonStyle(.plain)
-                .selectionDisabled()
+                .onMove { model.store.moveSessions(in: project.id, from: $0, to: $1) }
+
+                if project.sessions.isEmpty {
+                    Button {
+                        model.newSessionProjectID = project.id
+                    } label: {
+                        Label("New Session", systemImage: "plus")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .selectionDisabled()
+                }
             }
         } header: {
             HStack(spacing: 6) {
-                ProjectLabel(project: project)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.primary)
-                Spacer()
+                Button(action: toggle) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(project.isExpanded ? 90 : 0))
+                            .frame(width: 10)
+                        ProjectLabel(project: project)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 4)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(project.isExpanded ? "Collapse \(project.name)" : "Expand \(project.name)")
+
                 let attention = project.sessions.filter { model.terminal(for: $0.id)?.unread == true }.count
                 if attention > 0 && !project.isExpanded {
                     Text("\(attention)")
@@ -153,12 +167,24 @@ private struct ProjectSection: View {
                 Button {
                     model.newSessionProjectID = project.id
                 } label: {
-                    Image(systemName: "plus")
+                    Label("Session", systemImage: "plus")
+                        .labelStyle(.titleAndIcon)
+                        .font(.system(size: 10, weight: .medium))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.primary.opacity(hovering ? 0.12 : 0.06), in: Capsule())
+                        .foregroundStyle(hovering ? .primary : .secondary)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .help("New session in \(project.name)")
             }
+            .onHover { hovering = $0 }
             .contextMenu { ProjectMenu(project: project) }
+        }
+    }
+
+    private func toggle() {
+        withAnimation(.easeInOut(duration: 0.15)) {
+            model.store.updateProject(project.id) { $0.isExpanded.toggle() }
         }
     }
 }

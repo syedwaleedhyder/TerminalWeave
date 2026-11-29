@@ -147,7 +147,7 @@ private struct ProjectSection: View {
                             .rotationEffect(.degrees(project.isExpanded ? 90 : 0))
                             .frame(width: 10)
                         ProjectLabel(project: project)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.primary)
                         Spacer(minLength: 4)
                     }
@@ -218,7 +218,7 @@ private struct SessionRow: View {
 
         HStack(alignment: .top, spacing: 7) {
             StatusDot(status: status)
-                .padding(.top, 4)
+                .frame(height: 16)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
                     if session.pinned {
@@ -227,6 +227,7 @@ private struct SessionRow: View {
                             .foregroundStyle(.secondary)
                     }
                     Text(session.name)
+                        .font(.system(size: 12))
                         .lineLimit(1)
                         .fontWeight(terminal?.unread == true ? .semibold : .regular)
                     if let profile, profile.id != AgentProfile.plainShellID {
@@ -235,12 +236,12 @@ private struct SessionRow: View {
                 }
                 if !session.note.isEmpty {
                     Text(session.note)
-                        .font(.caption)
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 } else if status == .waiting || status == .active, let name = model.activityName(for: session) {
                     Text("\(name) · \(status.label.lowercased())")
-                        .font(.caption)
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -248,7 +249,7 @@ private struct SessionRow: View {
             Spacer(minLength: 0)
             if terminal?.unread == true {
                 UnreadDot()
-                    .padding(.top, 5)
+                    .frame(height: 16)
             }
         }
         .padding(.vertical, 1)

@@ -209,7 +209,7 @@ sequenceDiagram
     W->>C: exec real claude --settings {SessionStart hook}
     C->>H: SessionStart JSON (session_id, transcript_path)
     H->>F: agents/{session} = "claude <id>\n<transcript path>"
-    C->>J: conversation; /rename appends {"type":"custom-title",…}
+    C->>J: conversation, and /rename appends a custom-title line
     loop every 2 s
         M->>F: ShellIntegration.observe(session)
         F-->>M: runningState, conversation, transcriptPath

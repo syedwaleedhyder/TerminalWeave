@@ -20,8 +20,10 @@ struct StartupAction: Equatable, Sendable {
     var command: String?
     /// Whether to press Return after typing it.
     var execute: Bool
-    /// Set when an auto-run was downgraded to staged for safety.
+    /// Warning shown when the command needs review (destructive, or may resume the wrong conversation).
     var safetyNote: String?
+    /// Neutral explanation shown with a staged command.
+    var hint: String? = nil
 
     static let none = StartupAction(command: nil, execute: false, safetyNote: nil)
 
@@ -31,35 +33,65 @@ struct StartupAction: Equatable, Sendable {
 enum RestorePlanner {
     static func plan(reason: StartReason,
                      profile: AgentProfile?,
-                     recovery: RecoveryMode) -> StartupAction {
+                     recovery: RecoveryMode,
+                     context: ResumeContext = ResumeContext()) -> StartupAction {
         let launch = profile?.launchCommand.trimmed ?? ""
         let resume = profile?.resumeCommand.trimmed ?? ""
         let resumeOrLaunch = resume.isEmpty ? launch : resume
 
-        let candidate: (String, Bool)
+        let action: StartupAction
         switch reason {
         case .new, .restart:
-            candidate = (launch, true)
+            action = StartupAction(command: launch, execute: true)
         case .resume:
-            candidate = (resumeOrLaunch, true)
+            action = resumeAction(launch: launch, resumeOrLaunch: resumeOrLaunch, context: context, auto: true)
         case .restore, .snapshot:
-            switch recovery {
-            case .shellOnly: return .none
-            case .staged: candidate = (resumeOrLaunch, false)
-            case .autoResume: candidate = (resumeOrLaunch, true)
-            }
+            if recovery == .shellOnly { return .none }
+            action = resumeAction(launch: launch, resumeOrLaunch: resumeOrLaunch, context: context,
+                                  auto: recovery == .autoResume)
         }
-
-        let (command, execute) = candidate
-        guard !command.isEmpty else { return .none }
+        guard let command = action.command, !command.trimmed.isEmpty else { return .none }
 
         // Never auto-run something that looks destructive on an unattended restore.
-        if execute, reason == .restore || reason == .snapshot,
-           let hit = CommandSafety.destructiveMatch(in: command) {
+        if reason == .restore || reason == .snapshot, let hit = CommandSafety.destructiveMatch(in: command) {
             return StartupAction(command: command, execute: false,
                                  safetyNote: "Not auto-run: looks destructive (\(hit)). Review, then press Return.")
         }
-        return StartupAction(command: command, execute: execute, safetyNote: nil)
+        return action
+    }
+
+    /// Decides how to bring a session back: exact agent conversation > what was running > profile.
+    private static func resumeAction(launch: String, resumeOrLaunch: String,
+                                     context: ResumeContext, auto: Bool) -> StartupAction {
+        if let running = context.running {
+            if let invocation = AgentInvocation.parse(running.command) {
+                if let id = invocation.explicitID
+                    ?? context.conversation(for: invocation.kind, runStartedAt: running.startedAt)?.id {
+                    return StartupAction(command: invocation.resumeCommand(id: id), execute: auto)
+                }
+                return StartupAction(command: invocation.fallbackResumeCommand, execute: false,
+                                     safetyNote: ambiguousNote(invocation.kind))
+            }
+            let command = running.command.trimmed
+            if command == launch || command == resumeOrLaunch {
+                // The profile's own command was running: resume it the profile's way.
+                return StartupAction(command: resumeOrLaunch, execute: auto)
+            }
+            return StartupAction(command: command, execute: false,
+                                 hint: "This was running when TerminalWeave quit — press Return to run it again.")
+        }
+
+        // Nothing was running: fall back to the session's profile.
+        guard !launch.isEmpty else { return .none }
+        if let invocation = AgentInvocation.parse(launch),
+           let conversation = context.conversation(for: invocation.kind) {
+            return StartupAction(command: invocation.resumeCommand(id: conversation.id), execute: auto)
+        }
+        return StartupAction(command: resumeOrLaunch, execute: auto)
+    }
+
+    private static func ambiguousNote(_ kind: AgentKind) -> String {
+        "Couldn't tell which \(kind.displayName) conversation this session was in, so this resumes the most recent one — it may belong to another session. Check, then press Return."
     }
 }
 

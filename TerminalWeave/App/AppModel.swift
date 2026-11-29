@@ -22,6 +22,9 @@ final class AppModel {
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var scrollbackTimer: Timer?
     @ObservationIgnored private var didBoot = false
+    /// zsh integration that records running commands and agent conversation IDs (nil = unsupported shell).
+    @ObservationIgnored private(set) var integration: ShellIntegration?
+    @ObservationIgnored private var tickCount = 0
 
     init(store: WorkspaceStore) {
         self.store = store
@@ -51,6 +54,7 @@ final class AppModel {
 
         let existing = store.allSessionIDs
         store.persistence?.pruneScrollback(keeping: existing)
+        setUpIntegration(keeping: existing)
 
         var summary = RestoreSummary()
         for (_, session) in store.orderedSessions {
@@ -77,12 +81,15 @@ final class AppModel {
         let settings = store.state.settings
         let terminal = terminals[session.id] ?? makeTerminal(id: session.id)
         let profile = store.profile(session.profileID)
-        let action = RestorePlanner.plan(reason: reason, profile: profile, recovery: store.recoveryMode(for: session))
+        let action = RestorePlanner.plan(reason: reason, profile: profile, recovery: store.recoveryMode(for: session),
+                                         context: resumeContext(for: session))
         var scrollback: String?
         if reason == .restore, settings.restoreScrollback {
             scrollback = store.persistence?.loadScrollback(for: session.id)
         }
-        terminal.start(directory: session.workingDirectory, profile: profile, action: action, restoredScrollback: scrollback)
+        integration?.clearRunning(sessionID: session.id)
+        terminal.start(directory: session.workingDirectory, profile: profile, action: action,
+                       restoredScrollback: scrollback, integration: integration)
         return action
     }
 
@@ -113,6 +120,8 @@ final class AppModel {
             terminal.tick(isSelected: id == selected && appActive)
         }
         updateDockBadge()
+        tickCount += 1
+        if tickCount % 4 == 0 { syncAgentState() }
     }
 
     var unreadCount: Int { terminals.values.filter(\.unread).count }
@@ -178,12 +187,14 @@ final class AppModel {
     }
 
     func restartSession(_ id: UUID, resume: Bool = false) {
+        syncAgentState()
         guard let session = store.session(id) else { return }
         let profile = store.profile(session.profileID)
         let action = RestorePlanner.plan(reason: resume ? .resume : .restart, profile: profile,
-                                         recovery: store.recoveryMode(for: session))
+                                         recovery: store.recoveryMode(for: session), context: resumeContext(for: session))
         if let terminal = terminals[id] {
-            terminal.restart(directory: session.workingDirectory, profile: profile, action: action)
+            integration?.clearRunning(sessionID: id)
+            terminal.restart(directory: session.workingDirectory, profile: profile, action: action, integration: integration)
         } else {
             startTerminal(for: session, reason: resume ? .resume : .restart)
         }
@@ -191,6 +202,7 @@ final class AppModel {
 
     func closeSession(_ id: UUID) {
         closeTerminal(id, keepScrollback: false)
+        integration?.forget(sessionID: id)
         store.removeSession(id)
     }
 
@@ -221,6 +233,46 @@ final class AppModel {
         guard !all.isEmpty else { return }
         let current = selectedSessionID.flatMap { all.firstIndex(of: $0) } ?? 0
         selectedSessionID = all[(current + offset + all.count) % all.count]
+    }
+
+    // MARK: Agent tracking
+
+    private func setUpIntegration(keeping ids: Set<UUID>) {
+        guard let dir = store.persistence?.directory, ShellIntegration.supports(shell: ProcessInspector.loginShell) else { return }
+        let integration = ShellIntegration(dataDirectory: dir)
+        do {
+            try integration.install()
+        } catch {
+            NSLog("TerminalWeave: shell integration unavailable: \(error)")
+            return
+        }
+        self.integration = integration
+        // Pick up conversation IDs reported after the last save (e.g. the app crashed). Running-command
+        // files are ignored here: shells being hung up at quit may have cleared them after the final save.
+        syncAgentState(includeRunning: false)
+        integration.prune(keeping: ids)
+    }
+
+    /// Copies what the shell hooks recorded into the saved sessions.
+    func syncAgentState(includeRunning: Bool = true) {
+        guard let integration else { return }
+        for id in store.allSessionIDs {
+            guard let session = store.session(id) else { continue }
+            let seen = integration.observe(sessionID: id)
+            var running = session.lastRunning
+            if includeRunning, let state = seen.runningState { running = state.command }
+            let conversation = seen.conversation ?? session.conversation
+            if running != session.lastRunning || conversation != session.conversation {
+                store.updateSession(id) {
+                    $0.lastRunning = running
+                    $0.conversation = conversation
+                }
+            }
+        }
+    }
+
+    private func resumeContext(for session: Session) -> ResumeContext {
+        ResumeContext(running: session.lastRunning, conversation: session.conversation)
     }
 
     // MARK: Snapshots
@@ -268,6 +320,9 @@ final class AppModel {
     }
 
     func prepareForTermination() {
+        timer?.invalidate()
+        scrollbackTimer?.invalidate()
+        syncAgentState()
         saveAllScrollback()
         store.saveNow()
         for t in terminals.values { t.terminate() }
@@ -317,7 +372,7 @@ struct RestoreSummary: Equatable {
         if shellOnly > 0 { parts.append("\(shellOnly) plain shell\(shellOnly == 1 ? "" : "s")") }
         let head = snapshotName.map { "Restored snapshot “\($0)”: " } ?? "Restored \(total) session\(total == 1 ? "" : "s"): "
         var text = head + parts.joined(separator: ", ")
-        if safetyHeld > 0 { text += ". \(safetyHeld) held back for review (looked destructive)." }
+        if safetyHeld > 0 { text += ". \(safetyHeld) need\(safetyHeld == 1 ? "s" : "") a look before running — see the note in \(safetyHeld == 1 ? "that session" : "those sessions")." }
         return text
     }
 }

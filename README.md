@@ -52,6 +52,7 @@ TerminalWeaveTests/   Restore planner, command-safety, store/persistence, shell 
    - **Auto-Resume** runs the profile's resume command (or its launch command if there is no resume command).
    - **Staged** types the command but leaves it for you to press Return.
    - **Shell only** runs nothing.
-4. A command that looks destructive (for example `rm -rf`, `git reset --hard`, `sudo` or `--dangerously-skip-permissions`) is **never** run automatically on restore. It is staged with a warning instead.
+4. **Exact agent conversations (zsh).** TerminalWeave shells load a small wrapper around your own zsh files (nothing in them is changed). It records the command running in each session, and small `claude`/`codex` wrappers report each session's conversation ID (a Claude `SessionStart` hook, and a Codex `notify` program chained in front of your own). On restore, a session that was running `claude-T3` comes back as `claude-T3 --resume <its own id>`, even in a Plain Shell session and with 10 sessions in the same folder. If the ID is unknown, the "most recent" fallback (`--continue` / `resume --last`) is only typed, never run, with a warning. Any other command that was running (e.g. `npm run dev`) is typed for you to confirm. State lives in `<data>/state/`; the scripts are rewritten at every launch in `<data>/shell-integration/`.
+5. A command that looks destructive (for example `rm -rf`, `git reset --hard`, `sudo` or `--dangerously-skip-permissions`) is **never** run automatically on restore. It is staged with a warning instead.
 
 All data stays on this Mac as JSON plus scrollback text files. There is no network access and no telemetry.

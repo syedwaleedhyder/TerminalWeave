@@ -131,6 +131,7 @@ private struct AppearanceSettings: View {
 private struct ProfilesSettings: View {
     @Environment(AppModel.self) private var model
     @State private var selection: UUID?
+    @State private var showingAliasImport = false
 
     var body: some View {
         let profiles = model.store.state.profiles
@@ -162,6 +163,10 @@ private struct ProfilesSettings: View {
                 }
                 .buttonStyle(.borderless)
                 .padding(4)
+                Button("Import from Shell Aliases…") { showingAliasImport = true }
+                    .controlSize(.small)
+                    .help("Create profiles from claude/codex aliases in your zsh config")
+                    .padding([.horizontal, .bottom], 6)
             }
             .frame(minWidth: 190, maxWidth: 230)
 
@@ -176,6 +181,109 @@ private struct ProfilesSettings: View {
             .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear { selection = selection ?? profiles.first?.id }
+        .sheet(isPresented: $showingAliasImport) {
+            AliasImportSheet { added in
+                if let first = added.first { selection = first.id }
+            }
+        }
+    }
+}
+
+/// Lists Claude/Codex aliases found in the user's zsh config and adds the selected ones as profiles.
+private struct AliasImportSheet: View {
+    private struct Candidate: Identifiable {
+        var alias: DetectedAlias
+        var profile: AgentProfile
+        var id: String { alias.id }
+    }
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    var onAdded: ([AgentProfile]) -> Void
+
+    @State private var isLoading = true
+    @State private var candidates: [Candidate] = []
+    @State private var checked: Set<String> = []
+    @State private var alreadyImported = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Import from Shell Aliases").font(.headline)
+            Text("Claude Code and Codex aliases found in your zsh configuration.")
+                .font(.caption).foregroundStyle(.secondary)
+
+            Group {
+                if isLoading {
+                    VStack(spacing: 8) {
+                        ProgressView()
+                        Text("Reading aliases…").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if candidates.isEmpty {
+                    ContentUnavailableView(
+                        alreadyImported > 0 ? "All Aliases Imported" : "No Aliases Found",
+                        systemImage: "terminal",
+                        description: Text(alreadyImported > 0
+                            ? "Every claude/codex alias in your zsh config already has a profile."
+                            : "No claude/codex aliases found in your zsh config"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List(candidates) { item in
+                        Toggle(isOn: Binding(
+                            get: { checked.contains(item.id) },
+                            set: { on in
+                                if on { checked.insert(item.id) } else { checked.remove(item.id) }
+                            }
+                        )) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    ProfileBadge(profile: item.profile)
+                                    Text(item.profile.name)
+                                    Text(item.alias.name).font(.body.monospaced()).foregroundStyle(.secondary)
+                                }
+                                Text(item.alias.value)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
+                        .toggleStyle(.checkbox)
+                    }
+                    .listStyle(.bordered)
+                }
+            }
+            .frame(minHeight: 180)
+
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Add Profiles") {
+                    let selected = candidates.filter { checked.contains($0.id) }.map(\.profile)
+                    for profile in selected { model.store.upsertProfile(profile) }
+                    onAdded(selected)
+                    dismiss()
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(isLoading || checked.isEmpty)
+            }
+        }
+        .padding(16)
+        .frame(width: 460, height: 360)
+        .task { await load() }
+    }
+
+    private func load() async {
+        let aliases = await ShellAliasImporter.loadAliases()
+        let profiles = ShellAliasImporter.profiles(for: aliases, existing: model.store.state.profiles)
+        let byLaunch = Dictionary(profiles.map { ($0.launchCommand, $0) }, uniquingKeysWith: { a, _ in a })
+        candidates = aliases.compactMap { alias in
+            byLaunch[alias.name].map { Candidate(alias: alias, profile: $0) }
+        }
+        alreadyImported = aliases.count - candidates.count
+        checked = Set(candidates.map(\.id))
+        isLoading = false
     }
 }
 

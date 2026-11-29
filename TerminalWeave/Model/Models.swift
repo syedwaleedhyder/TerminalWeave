@@ -106,6 +106,10 @@ struct Session: Codable, Hashable, Identifiable, Sendable {
     var pinned: Bool = false
     var recovery: RecoveryOverride = .inherit
     var createdAt = Date.nowRounded
+    /// What was running in the shell when last observed (nil = at the prompt).
+    var lastRunning: RunningCommand? = nil
+    /// The agent conversation this session was last in, for exact resume.
+    var conversation: AgentConversation? = nil
 }
 
 struct Project: Codable, Hashable, Identifiable, Sendable {

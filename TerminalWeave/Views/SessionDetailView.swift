@@ -37,6 +37,13 @@ struct SessionDetailView: View {
             if let profile = model.store.profile(session.profileID) {
                 ProfileBadge(profile: profile, compact: false)
             }
+            if let conversation = session.conversation {
+                Label("\(conversation.kind.displayName) · \(conversation.shortID)", systemImage: "bubble.left.and.text.bubble.right")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                    .help("Conversation \(conversation.id) — TerminalWeave resumes exactly this one after a restart.")
+            }
             TextField("Add a note or goal for this session…", text: $noteDraft)
                 .textFieldStyle(.plain)
                 .font(.callout)
@@ -69,6 +76,8 @@ struct SessionDetailView: View {
                 .foregroundStyle(terminal.safetyNote != nil ? .orange : Color.accentColor)
             if let note = terminal.safetyNote {
                 Text(note).font(.callout)
+            } else if let hint = terminal.hint {
+                Text(hint).font(.callout)
             } else {
                 Text("Resume command is ready at the prompt — press Return to continue.")
                     .font(.callout)

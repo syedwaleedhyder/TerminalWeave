@@ -11,7 +11,8 @@ enum ShellEnvironment {
                                           "ITERM_", "TERM_SESSION_ID", "__XCODE", "NSUnbufferedIO",
                                           "CA_DEBUG", "CA_ASSERT", "APP_SANDBOX", "SWIFTUI_"]
 
-    static func build(sessionID: UUID, profile: AgentProfile?, base: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
+    static func build(sessionID: UUID, profile: AgentProfile?, integration: ShellIntegration? = nil,
+                      base: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
         var env = base.filter { key, _ in !droppedPrefixes.contains { key.hasPrefix($0) } }
 
         let home = NSHomeDirectory()
@@ -32,6 +33,15 @@ enum ShellEnvironment {
             let key = variable.key.trimmed
             guard !key.isEmpty else { continue }
             env[key] = variable.value.hasPrefix("~") ? variable.value.expandingTilde : variable.value
+        }
+
+        if let integration, ShellIntegration.supports(shell: env["SHELL"] ?? "") {
+            var userEnv = env
+            // Started from a TerminalWeave shell (development): don't wrap the wrapper.
+            if env["ZDOTDIR"] == integration.zshDirectory.path {
+                userEnv["ZDOTDIR"] = env["TERMINALWEAVE_USER_ZDOTDIR"]
+            }
+            env.merge(integration.environment(sessionID: sessionID, base: userEnv)) { _, new in new }
         }
         return env
     }

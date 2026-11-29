@@ -80,6 +80,8 @@ final class TerminalSession: LocalProcessTerminalViewDelegate {
     /// A command typed at the prompt that the user still needs to confirm with Return.
     private(set) var stagedCommand: String?
     private(set) var safetyNote: String?
+    /// Neutral explanation for a staged command (e.g. "this was running when TerminalWeave quit").
+    private(set) var hint: String?
     private(set) var startedAt = Date()
 
     @ObservationIgnored private var lastInput: TimeInterval = 0
@@ -113,13 +115,15 @@ final class TerminalSession: LocalProcessTerminalViewDelegate {
     // MARK: Lifecycle
 
     /// Starts an interactive login shell in `directory` and then performs `action`.
-    func start(directory: String, profile: AgentProfile?, action: StartupAction, restoredScrollback: String?) {
+    func start(directory: String, profile: AgentProfile?, action: StartupAction, restoredScrollback: String?,
+               integration: ShellIntegration? = nil) {
         commandTask?.cancel()
         clock.reset()
         status = .starting
         startedAt = Date()
         stagedCommand = nil
         safetyNote = action.safetyNote
+        hint = action.execute ? nil : action.hint
         foregroundName = nil
         activeSince = nil
         pendingAction = action.command == nil ? nil : action
@@ -138,7 +142,7 @@ final class TerminalSession: LocalProcessTerminalViewDelegate {
         lastReportedDirectory = cwd
 
         let shell = ProcessInspector.loginShell
-        let env = ShellEnvironment.build(sessionID: id, profile: profile)
+        let env = ShellEnvironment.build(sessionID: id, profile: profile, integration: integration)
         view.startProcess(executable: shell,
                           args: [],
                           environment: ShellEnvironment.asArray(env),
@@ -153,10 +157,10 @@ final class TerminalSession: LocalProcessTerminalViewDelegate {
     }
 
     /// Clears the screen state and starts again.
-    func restart(directory: String, profile: AgentProfile?, action: StartupAction) {
+    func restart(directory: String, profile: AgentProfile?, action: StartupAction, integration: ShellIntegration? = nil) {
         terminate()
         view.feed(text: "\r\n\u{1b}[2m──── restarted \(Self.timeFormatter.string(from: Date())) ────\u{1b}[0m\r\n")
-        start(directory: directory, profile: profile, action: action, restoredScrollback: nil)
+        start(directory: directory, profile: profile, action: action, restoredScrollback: nil, integration: integration)
     }
 
     /// Types text into the session (optionally pressing Return).
@@ -165,7 +169,7 @@ final class TerminalSession: LocalProcessTerminalViewDelegate {
         if execute { bytes.append(13) }
         view.send(data: bytes[...])
         stagedCommand = execute ? nil : text
-        if execute { safetyNote = nil }
+        if execute { safetyNote = nil; hint = nil }
     }
 
     private func scheduleStartupCommand() {
@@ -227,6 +231,7 @@ final class TerminalSession: LocalProcessTerminalViewDelegate {
         lastInput = ProcessInfo.processInfo.systemUptime
         if stagedCommand != nil { stagedCommand = nil }
         if safetyNote != nil { safetyNote = nil }
+        if hint != nil { hint = nil }
     }
 
     // MARK: Scrollback

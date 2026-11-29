@@ -110,6 +110,21 @@ struct Session: Codable, Hashable, Identifiable, Sendable {
     var lastRunning: RunningCommand? = nil
     /// The agent conversation this session was last in, for exact resume.
     var conversation: AgentConversation? = nil
+    /// The agent's own title for the conversation (Claude `/rename`) when it was last synced into `name`.
+    var agentTitle: String? = nil
+}
+
+extension Session {
+    /// Adopts the agent's title as the session name, but only when that title changed since the last
+    /// sync, so a name typed in TerminalWeave sticks until the conversation is renamed again.
+    /// Returns whether anything changed.
+    @discardableResult
+    mutating func syncAgentTitle(_ title: String?) -> Bool {
+        guard let title, title != agentTitle else { return false }
+        agentTitle = title
+        name = title
+        return true
+    }
 }
 
 struct Project: Codable, Hashable, Identifiable, Sendable {

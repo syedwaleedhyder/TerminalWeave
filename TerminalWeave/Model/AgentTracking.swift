@@ -120,3 +120,86 @@ struct AgentInvocation: Equatable, Sendable {
         s.count >= 8 && s.count <= 64 && s.range(of: #"^[A-Za-z0-9][A-Za-z0-9-]*$"#, options: .regularExpression) != nil
     }
 }
+
+/// Claude Code's transcript for a conversation (`<config dir>/projects/<folder>/<id>.jsonl`). `/rename`
+/// appends `{"type":"custom-title","customTitle":"…"}` lines to it.
+enum ClaudeTranscript {
+    /// The newest `/rename` title in a transcript, or nil if it was never renamed.
+    static func customTitle(in data: Data) -> String? {
+        let marker = Data(#""custom-title""#.utf8)
+        var upper = data.endIndex
+        while let hit = data.range(of: marker, options: .backwards, in: data.startIndex..<upper) {
+            let lineStart = data[..<hit.lowerBound].lastIndex(of: 0x0A).map { $0 + 1 } ?? data.startIndex
+            let lineEnd = data[hit.upperBound...].firstIndex(of: 0x0A) ?? data.endIndex
+            if let object = try? JSONSerialization.jsonObject(with: Data(data[lineStart..<lineEnd])) as? [String: Any],
+               object["type"] as? String == "custom-title",
+               let title = (object["customTitle"] as? String)?.trimmed, !title.isEmpty {
+                return title
+            }
+            upper = lineStart // e.g. a message that merely mentions "custom-title"
+        }
+        return nil
+    }
+
+    /// Finds a conversation's transcript: the path the hook reported, else a search of `~/.claude*`
+    /// config dirs (covers aliases like `CLAUDE_CONFIG_DIR=~/.claude-work claude` recorded before the
+    /// hook reported paths).
+    static func locate(conversationID id: String, hint: String?, home: URL) -> URL? {
+        let fm = FileManager.default
+        if let hint, hint.hasSuffix("/\(id).jsonl"), fm.fileExists(atPath: hint) { return URL(fileURLWithPath: hint) }
+        guard AgentInvocation.isConversationID(id),
+              let configDirs = try? fm.contentsOfDirectory(at: home, includingPropertiesForKeys: nil) else { return nil }
+        for dir in configDirs where dir.lastPathComponent.hasPrefix(".claude") {
+            guard let folders = try? fm.contentsOfDirectory(at: dir.appendingPathComponent("projects"),
+                                                            includingPropertiesForKeys: nil) else { continue }
+            for folder in folders {
+                let file = folder.appendingPathComponent("\(id).jsonl")
+                if fm.fileExists(atPath: file.path) { return file }
+            }
+        }
+        return nil
+    }
+}
+
+/// Reads `/rename` titles, re-reading a transcript only when it changes and searching for a missing
+/// one at most once a minute.
+final class ClaudeTitleCache {
+    private let home: URL
+    private var located: [String: URL] = [:]
+    private var lastMiss: [String: Date] = [:]
+    private var titles: [URL: (size: Int, modified: Date, title: String?)] = [:]
+
+    init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
+        self.home = home
+    }
+
+    func title(conversationID id: String, hint: String?, now: Date = Date()) -> String? {
+        guard let url = transcript(for: id, hint: hint, now: now),
+              let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
+        let size = (attributes[.size] as? NSNumber)?.intValue ?? 0
+        let modified = attributes[.modificationDate] as? Date ?? .distantPast
+        if let cached = titles[url], cached.size == size, cached.modified == modified { return cached.title }
+        let title = (try? Data(contentsOf: url, options: .alwaysMapped)).flatMap(ClaudeTranscript.customTitle(in:))
+        titles[url] = (size, modified, title)
+        return title
+    }
+
+    private func transcript(for id: String, hint: String?, now: Date) -> URL? {
+        let fm = FileManager.default
+        // The hook's path is checked directly (Claude creates the file only after the first message).
+        if let hint, hint.hasSuffix("/\(id).jsonl"), fm.fileExists(atPath: hint) {
+            let url = URL(fileURLWithPath: hint)
+            located[id] = url
+            return url
+        }
+        if let url = located[id], fm.fileExists(atPath: url.path) { return url }
+        if let miss = lastMiss[id], now.timeIntervalSince(miss) < 60 { return nil }
+        guard let url = ClaudeTranscript.locate(conversationID: id, hint: nil, home: home) else {
+            lastMiss[id] = now
+            return nil
+        }
+        located[id] = url
+        lastMiss[id] = nil
+        return url
+    }
+}

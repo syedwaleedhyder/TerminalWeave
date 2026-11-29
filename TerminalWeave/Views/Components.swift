@@ -62,16 +62,31 @@ struct StatusDot: View {
 struct ProfileBadge: View {
     let profile: AgentProfile
     var compact = true
+    /// `.increased` on a selected (accent-filled) sidebar row, where a tinted badge would vanish.
+    @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
+        let onAccent = prominence == .increased
         Text(compact ? profile.badge : profile.name)
             .font(.system(size: compact ? 9 : 11, weight: .semibold, design: .rounded))
             .lineLimit(1)
             .padding(.horizontal, compact ? 5 : 7)
             .padding(.vertical, compact ? 1 : 2)
-            .background(profile.color.color.opacity(0.18), in: Capsule())
-            .foregroundStyle(profile.color.color)
+            .background(onAccent ? Color.white.opacity(0.22) : profile.color.color.opacity(0.18), in: Capsule())
+            .foregroundStyle(onAccent ? Color.white : profile.color.color)
             .help(profile.name)
+    }
+}
+
+/// The small "new activity" dot; white on a selected row so it doesn't disappear into the accent fill.
+struct UnreadDot: View {
+    @Environment(\.backgroundProminence) private var prominence
+
+    var body: some View {
+        Circle()
+            .fill(prominence == .increased ? Color.white : Color.accentColor)
+            .frame(width: 7, height: 7)
+            .help("New activity")
     }
 }
 

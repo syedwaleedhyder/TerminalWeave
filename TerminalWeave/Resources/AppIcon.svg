@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024">
+  <!-- TerminalWeave app icon: a ">" prompt woven from three threads, plus a cursor block.
+       Source art for Assets.xcassets/AppIcon.appiconset. Regenerate the PNGs with
+       rsvg-convert, e.g. `rsvg-convert -w 64 AppIcon.svg -o icon_32x32@2x.png`, for every size listed there. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#252a33"/><stop offset="1" stop-color="#111318"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".09"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <path id="teal" d="M330 172 L560 402 L330 632"/>
+    <path id="amber" d="M330 282 L560 512 L330 742"/>
+    <path id="coral" d="M330 392 L560 622 L330 852"/>
+    <!-- A mask (not a clip-path) so the outline+fill redraw is composited as one layer: a clip's
+         anti-aliased edge would let the dark outline bleed through the fill and leave a seam.
+         Where teal crosses over coral (450,512): a band across coral's outline, 3 units wider on each
+         side so the mask edge falls on plain teal (no seam), and short of amber's outline. -->
+    <mask id="teal-over-coral" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect x="-50" y="-39" width="100" height="78" fill="#fff" transform="translate(450 512) rotate(45)"/>
+    </mask>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#sheen)"/>
+  <rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="#fff" stroke-opacity=".08" stroke-width="2"/>
+  <g transform="translate(512 512) scale(.76) translate(-500 -512)">
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <!-- Paint order gives amber over teal and coral over amber; the masked redraw puts teal over coral. -->
+      <use xlink:href="#teal" stroke="#16191f" stroke-width="72"/>
+      <use xlink:href="#teal" stroke="#3fd0b6" stroke-width="52"/>
+      <use xlink:href="#amber" stroke="#16191f" stroke-width="72"/>
+      <use xlink:href="#amber" stroke="#f3b94d" stroke-width="52"/>
+      <use xlink:href="#coral" stroke="#16191f" stroke-width="72"/>
+      <use xlink:href="#coral" stroke="#f2766b" stroke-width="52"/>
+      <g mask="url(#teal-over-coral)">
+        <use xlink:href="#teal" stroke="#16191f" stroke-width="72"/>
+        <use xlink:href="#teal" stroke="#3fd0b6" stroke-width="52"/>
+      </g>
+    </g>
+    <rect x="640" y="790" width="150" height="58" rx="10" fill="#e9edf2" opacity=".92"/>
+  </g>
+</svg>

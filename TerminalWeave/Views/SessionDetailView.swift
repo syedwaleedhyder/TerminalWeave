@@ -28,32 +28,38 @@ struct SessionDetailView: View {
     }
 
     private var header: some View {
+        // One 12pt line: status and conversation are secondary facts, the note is the user's own
+        // text, and the path is reference-only (tertiary). Monospace only for the literal ID and path.
         HStack(spacing: 10) {
             StatusDot(status: terminal.status)
             Text(terminal.status.label)
-                .font(.caption)
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .fixedSize()
             if let profile = model.store.profile(session.profileID) {
                 ProfileBadge(profile: profile, compact: false)
             }
             if let conversation = session.conversation {
-                Label("\(conversation.kind.displayName) · \(conversation.shortID)", systemImage: "bubble.left.and.text.bubble.right")
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
-                    .help("Conversation \(conversation.id) — TerminalWeave resumes exactly this one after a restart.")
+                HStack(spacing: 4) {
+                    Image(systemName: "bubble.left.and.text.bubble.right")
+                    Text(conversation.kind.displayName)
+                    Text(conversation.shortID).font(.system(size: 11, design: .monospaced))
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .help("Conversation \(conversation.id) — TerminalWeave resumes exactly this one after a restart.")
             }
-            TextField("Add a note or goal for this session…", text: $noteDraft)
+            TextField("", text: $noteDraft, prompt: Text("Add a note or goal…").foregroundStyle(.tertiary))
                 .textFieldStyle(.plain)
-                .font(.callout)
+                .font(.system(size: 12))
                 .focused($noteFocused)
                 .onSubmit { commitNote(); TerminalActions.focusSelected(model: model) }
                 .onChange(of: noteFocused) { _, focused in if !focused { commitNote() } }
             Spacer(minLength: 8)
             Text(session.workingDirectory.abbreviatingHome)
-                .font(.caption.monospaced())
-                .foregroundStyle(.secondary)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.tertiary)
                 .lineLimit(1)
                 .truncationMode(.head)
                 .help(session.workingDirectory)

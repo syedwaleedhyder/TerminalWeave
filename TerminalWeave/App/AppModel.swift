@@ -271,6 +271,23 @@ final class AppModel {
         }
     }
 
+    /// A readable name for what's running in a session. Claude retitles its process to its version
+    /// ("2.1.332"), so a bare version number is replaced by the agent's name.
+    func activityName(for session: Session) -> String? {
+        guard let name = terminal(for: session.id)?.foregroundName else { return nil }
+        guard Self.isVersionLike(name) else { return name }
+        if let command = session.lastRunning?.command, let kind = AgentInvocation.parse(command)?.kind {
+            return kind.displayName
+        }
+        if let kind = session.conversation?.kind { return kind.displayName }
+        if let profile = store.profile(session.profileID), profile.id != AgentProfile.plainShellID { return profile.name }
+        return name
+    }
+
+    static func isVersionLike(_ name: String) -> Bool {
+        name.range(of: #"^v?\d+(\.\d+)+$"#, options: .regularExpression) != nil
+    }
+
     private func resumeContext(for session: Session) -> ResumeContext {
         ResumeContext(running: session.lastRunning, conversation: session.conversation)
     }

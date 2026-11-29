@@ -315,3 +315,14 @@ final class ShellIntegrationScriptTests: XCTestCase {
         XCTAssertNotNil(seen.runningState)
     }
 }
+
+@MainActor
+final class ActivityNameTests: XCTestCase {
+    func testVersionLikeProcessNames() {
+        XCTAssertTrue(AppModel.isVersionLike("2.1.332"))
+        XCTAssertTrue(AppModel.isVersionLike("v1.0"))
+        XCTAssertFalse(AppModel.isVersionLike("claude"))
+        XCTAssertFalse(AppModel.isVersionLike("node"))
+        XCTAssertFalse(AppModel.isVersionLike("42"))
+    }
+}

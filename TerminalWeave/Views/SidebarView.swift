@@ -238,7 +238,7 @@ private struct SessionRow: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                } else if status == .waiting || status == .active, let name = terminal?.foregroundName {
+                } else if status == .waiting || status == .active, let name = model.activityName(for: session) {
                     Text("\(name) · \(status.label.lowercased())")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -247,11 +247,8 @@ private struct SessionRow: View {
             }
             Spacer(minLength: 0)
             if terminal?.unread == true {
-                Circle()
-                    .fill(Color.accentColor)
-                    .frame(width: 7, height: 7)
+                UnreadDot()
                     .padding(.top, 5)
-                    .help("New activity")
             }
         }
         .padding(.vertical, 1)

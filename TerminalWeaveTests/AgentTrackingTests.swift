@@ -245,6 +245,33 @@ final class ShellIntegrationScriptTests: XCTestCase {
         XCTAssertEqual(seen.conversation?.id, "1bdac642-a643-4069-bd0c-32815abed510")
     }
 
+    func testClaudeHookRecordsTranscriptPath() throws {
+        let hook = integration.root.appendingPathComponent("claude-hook.sh")
+        let id = "1bdac642-a643-4069-bd0c-32815abed510"
+        let path = "/Users/me/.claude-work/projects/-Users-me-My Project/\(id).jsonl"
+        try run(hook, [integration.stateDirectory.path, sid],
+                stdin: #"{"session_id":"\#(id)","transcript_path":"\#(path)","cwd":"/x","hook_event_name":"SessionStart"}"#)
+        let seen = integration.observe(sessionID: UUID(uuidString: sid)!)
+        XCTAssertEqual(seen.conversation?.id, id)
+        XCTAssertEqual(seen.transcriptPath, path)
+    }
+
+    func testObserveIgnoresTranscriptPathForAnotherConversation() throws {
+        let file = integration.agentsDirectory.appendingPathComponent(sid)
+        try "claude 1bdac642-a643-4069-bd0c-32815abed510\n/tmp/other-conversation.jsonl\n".write(to: file, atomically: true, encoding: .utf8)
+        let seen = integration.observe(sessionID: UUID(uuidString: sid)!)
+        XCTAssertNotNil(seen.conversation)
+        XCTAssertNil(seen.transcriptPath)
+    }
+
+    func testObserveReadsOneLineRecordings() throws {
+        let file = integration.agentsDirectory.appendingPathComponent(sid)
+        try "claude 1bdac642-a643-4069-bd0c-32815abed510\n".write(to: file, atomically: true, encoding: .utf8)
+        let seen = integration.observe(sessionID: UUID(uuidString: sid)!)
+        XCTAssertEqual(seen.conversation?.id, "1bdac642-a643-4069-bd0c-32815abed510")
+        XCTAssertNil(seen.transcriptPath)
+    }
+
     func testCodexShimInjectsNotifyAndKeepsUsersNotify() throws {
         let codexHome = root.appendingPathComponent("codexhome")
         try FileManager.default.createDirectory(at: codexHome, withIntermediateDirectories: true)
@@ -324,5 +351,73 @@ final class ActivityNameTests: XCTestCase {
         XCTAssertFalse(AppModel.isVersionLike("claude"))
         XCTAssertFalse(AppModel.isVersionLike("node"))
         XCTAssertFalse(AppModel.isVersionLike("42"))
+    }
+}
+
+final class ClaudeTitleTests: XCTestCase {
+    private let id = "d020b30a-08bc-48df-8e6b-c761173d49df"
+
+    private func transcript(_ lines: [String]) -> Data { Data((lines.joined(separator: "\n") + "\n").utf8) }
+
+    func testNewestCustomTitleWins() {
+        let data = transcript([
+            #"{"type":"user","message":{"content":"hello"}}"#,
+            #"{"type":"custom-title","customTitle":"First name","sessionId":"x"}"#,
+            #"{"type":"ai-title","aiTitle":"Auto title"}"#,
+            #"{"type":"custom-title","customTitle":"Giles inbound call funnel & KPIs (Nov 17–25)","sessionId":"x"}"#,
+            #"{"type":"assistant","message":{"content":"done"}}"#,
+        ])
+        XCTAssertEqual(ClaudeTranscript.customTitle(in: data), "Giles inbound call funnel & KPIs (Nov 17–25)")
+    }
+
+    func testMentionsOfCustomTitleInMessagesAreSkipped() {
+        let data = transcript([
+            #"{"type":"custom-title","customTitle":"Real \"quoted\" title"}"#,
+            #"{"type":"user","message":{"content":"what does \"custom-title\" mean?"}}"#,
+        ])
+        XCTAssertEqual(ClaudeTranscript.customTitle(in: data), #"Real "quoted" title"#)
+    }
+
+    func testNoTitle() {
+        XCTAssertNil(ClaudeTranscript.customTitle(in: transcript([#"{"type":"ai-title","aiTitle":"Auto"}"#])))
+        XCTAssertNil(ClaudeTranscript.customTitle(in: transcript([#"{"type":"custom-title","customTitle":"  "}"#])))
+        XCTAssertNil(ClaudeTranscript.customTitle(in: Data()))
+    }
+
+    func testFindsTranscriptInAnyClaudeConfigDirAndRereadsOnChange() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("tw-home-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let folder = home.appendingPathComponent(".claude-idp/projects/-Users-me-idp-stack")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("\(id).jsonl")
+        try transcript([#"{"type":"user"}"#]).write(to: file)
+
+        let cache = ClaudeTitleCache(home: home)
+        XCTAssertNil(cache.title(conversationID: id, hint: nil))
+        try transcript([#"{"type":"user"}"#, #"{"type":"custom-title","customTitle":"Renamed"}"#]).write(to: file)
+        XCTAssertEqual(cache.title(conversationID: id, hint: nil), "Renamed")
+        XCTAssertNil(cache.title(conversationID: "aaaaaaaa-0000-0000-0000-000000000000", hint: nil))
+    }
+
+    func testHintedPathIsUsedDirectly() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tw-cfg-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("\(id).jsonl")
+        try transcript([#"{"type":"custom-title","customTitle":"From hint"}"#]).write(to: file)
+        let cache = ClaudeTitleCache(home: URL(fileURLWithPath: "/nonexistent"))
+        XCTAssertEqual(cache.title(conversationID: id, hint: file.path), "From hint")
+    }
+
+    func testSessionAdoptsTitleOnlyWhenItChanges() {
+        var session = Session(name: "Claude · idp", workingDirectory: "/tmp")
+        XCTAssertFalse(session.syncAgentTitle(nil))
+        XCTAssertTrue(session.syncAgentTitle("Giles call funnel"))
+        XCTAssertEqual(session.name, "Giles call funnel")
+        session.name = "My own name"            // renamed in TerminalWeave
+        XCTAssertFalse(session.syncAgentTitle("Giles call funnel"))
+        XCTAssertEqual(session.name, "My own name")
+        XCTAssertTrue(session.syncAgentTitle("Giles KPIs"))  // renamed again in Claude
+        XCTAssertEqual(session.name, "Giles KPIs")
     }
 }

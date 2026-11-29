@@ -21,6 +21,8 @@ final class AppModel {
 
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var scrollbackTimer: Timer?
+    /// `/rename` titles read from Claude transcripts.
+    @ObservationIgnored private let claudeTitles = ClaudeTitleCache()
     @ObservationIgnored private var didBoot = false
     /// zsh integration that records running commands and agent conversation IDs (nil = unsupported shell).
     @ObservationIgnored private(set) var integration: ShellIntegration?
@@ -262,10 +264,17 @@ final class AppModel {
             var running = session.lastRunning
             if includeRunning, let state = seen.runningState { running = state.command }
             let conversation = seen.conversation ?? session.conversation
-            if running != session.lastRunning || conversation != session.conversation {
+            var titled = session
+            if let conversation, conversation.kind == .claude {
+                titled.syncAgentTitle(claudeTitles.title(conversationID: conversation.id, hint: seen.transcriptPath))
+            }
+            if running != session.lastRunning || conversation != session.conversation || titled.name != session.name
+                || titled.agentTitle != session.agentTitle {
                 store.updateSession(id) {
                     $0.lastRunning = running
                     $0.conversation = conversation
+                    $0.name = titled.name
+                    $0.agentTitle = titled.agentTitle
                 }
             }
         }

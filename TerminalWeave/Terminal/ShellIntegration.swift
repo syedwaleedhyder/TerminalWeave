@@ -71,6 +71,8 @@ struct ShellIntegration: Sendable {
         /// keep what was saved); `.init(command: nil)` = the shell is at its prompt.
         var runningState: RunningState?
         var conversation: AgentConversation?
+        /// Claude's transcript file for `conversation`, as reported by the hook (nil for Codex/older recordings).
+        var transcriptPath: String?
     }
 
     struct RunningState: Equatable {
@@ -88,9 +90,14 @@ struct ShellIntegration: Sendable {
         }
         let agentURL = agentsDirectory.appendingPathComponent(sessionID.uuidString)
         if let text = try? String(contentsOf: agentURL, encoding: .utf8) {
-            let parts = text.trimmed.split(separator: " ").map(String.init)
+            // Line 1: "<kind> <id>". Line 2 (Claude only): the transcript path.
+            let lines = text.split(separator: "\n").map { String($0).trimmed }.filter { !$0.isEmpty }
+            let parts = (lines.first ?? "").split(separator: " ").map(String.init)
             if parts.count == 2, let kind = AgentKind(rawValue: parts[0]), AgentInvocation.isConversationID(parts[1]) {
                 result.conversation = AgentConversation(kind: kind, id: parts[1], updatedAt: Self.modificationDate(agentURL))
+                if lines.count > 1, lines[1].hasPrefix("/"), lines[1].hasSuffix("/\(parts[1]).jsonl") {
+                    result.transcriptPath = lines[1]
+                }
             }
         }
         return result
@@ -219,14 +226,16 @@ extension ShellIntegration {
 
         static let claudeHook = """
         #!/bin/sh
-        # Claude Code SessionStart hook (TerminalWeave): records the conversation ID. Prints nothing.
+        # Claude Code SessionStart hook (TerminalWeave): records the conversation ID and its transcript
+        # path (where `/rename` titles are written). Prints nothing.
         state="$1"; sid="$2"
         input=$(cat)
         [ -n "$state" ] && [ -n "$sid" ] || exit 0
         conv=$(printf '%s' "$input" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\\([A-Za-z0-9-]*\\)".*/\\1/p' | head -n 1)
         [ -n "$conv" ] || exit 0
+        transcript=$(printf '%s' "$input" | sed -n 's/.*"transcript_path"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' | head -n 1)
         mkdir -p "$state/agents" 2>/dev/null
-        printf 'claude %s\\n' "$conv" > "$state/agents/$sid" 2>/dev/null
+        printf 'claude %s\\n%s\\n' "$conv" "$transcript" > "$state/agents/$sid" 2>/dev/null
         exit 0
 
         """
